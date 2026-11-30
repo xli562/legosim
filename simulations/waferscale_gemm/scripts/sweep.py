@@ -81,55 +81,61 @@ if __name__ == '__main__':
 
     # Progress bar
     start = dt.now()
-    logger.info(f'Sweep started')
+    logger.debug(f'Sweep started')
     total_runs = sum(1 for _ in gen_sweep_hps(sweep_params))
     with logging_redirect_tqdm(), tqdm(
-            gen_sweep_hps(sweep_params), total=total_runs,
-            unit='run', dynamic_ncols=True,
-            bar_format='{n_fmt}/{total_fmt} |{bar}| {desc}'
-        ) as pbar:
-            for sweep_hps in pbar:
-                pbar.set_description_str('Updating hyperparameters')
-                hps = merge_hps(default_hps, sweep_hps)
-                hu = HyperparameterUpdater(hps, TEMPLATES_DIR)
-                hu.update()
+        gen_sweep_hps(sweep_params), total=total_runs, dynamic_ncols=True,
+        bar_format=('[{rate_fmt}, {remaining} left] '
+                    '{n_fmt}/{total_fmt} {percentage}%|{bar}| {desc}')
+    ) as pbar:
+        for sweep_hps in pbar:
+            pbar.set_description_str('Updating hyperparameters')
+            hps = merge_hps(default_hps, sweep_hps)
+            hu = HyperparameterUpdater(hps, TEMPLATES_DIR)
+            hu.update()
 
-                pbar.set_description_str('Setting up environment')
-                run_dir = None
-                round_x_phase_x = re.compile(r'\*+\s*(Round \d+ Phase \d+)\s*\*+')
-                with subprocess.Popen(['bash', str(RUN_SCRIPT_PATH)],
-                                      stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT,
-                                      text=True) as p:
-                    # This for loop prints simulation status and
-                    # reads the output dir's path
-                    for line in p.stdout:
-                        line:str
-                        round_match = round_x_phase_x.search(line)
-                        if ('setup_environment succeeded' in line
-                            or 'make: Entering directory' in line):
-                            pbar.set_description_str('Building simulation')
-                        elif line.startswith('Output directory: '):
-                            docker_run_dir = Path(line.removeprefix('Output directory: ').strip())
-                            run_dir = PROJECT_ROOT / docker_run_dir.relative_to(DOCKER_PROJECT_ROOT)
-                        elif '==== LegoSim Chiplet Simulator ====' in line:
-                            pbar.set_description_str('Initializing LEGOSim')
-                        elif round_match:
-                            pbar.set_description_str(round_match.group(1))
-                        elif 'End of Simulation' in line:
-                            pbar.set_description_str('Ending Simulation')
-                    retcode = p.wait()
+            pbar.set_description_str('Setting up environment')
+            run_dir = None
+            round_x_phase_x = re.compile(r'\*+\s*(Round \d+ Phase \d+)\s*\*+')
+            with subprocess.Popen(
+                ['bash', str(RUN_SCRIPT_PATH)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True
+            ) as p:
+                # This for loop prints simulation status and
+                # reads the output dir's path
+                for line in p.stdout:
+                    line:str
+                    round_match = round_x_phase_x.search(line)
+                    if ('setup_environment succeeded' in line
+                        or 'make: Entering directory' in line):
+                        pbar.set_description_str('Building simulation')
+                    elif line.startswith('Output directory: '):
+                        docker_run_dir = Path(line.removeprefix('Output directory: ').strip())
+                        run_dir = PROJECT_ROOT / docker_run_dir.relative_to(DOCKER_PROJECT_ROOT)
+                        # Leave a snapshot of the design parameters in the run directory
+                        hp_snapshot_path = run_dir / 'hyperparameters.yml'
+                        hp_snapshot_path.write_text(str(hps))
+                    elif '==== LegoSim Chiplet Simulator ====' in line:
+                        pbar.set_description_str('Initializing LEGOSim')
+                    elif round_match:
+                        pbar.set_description_str(round_match.group(1))
+                    elif 'End of Simulation' in line:
+                        pbar.set_description_str('Ending Simulation')
+                retcode = p.wait()
 
-                if retcode != 0:
-                    logger.warning(
-                        f'Simulation to {run_dir} failed '
-                        f'for sweep parameter set {sweep_hps!r}. '
-                    )
-                else:
-                    pbar.set_description_str('Simulation completed')
+            if retcode != 0:
+                logger.warning(
+                    f'Simulation to {run_dir} failed '
+                    f'for sweep parameter set {sweep_hps!r}. '
+                )
+            else:
+                pbar.set_description_str('Simulation completed')
+
     stop = dt.now()
     elapsed = stop - start
     d = elapsed.days
     h, remainder = divmod(elapsed.seconds, 3600)
     m, s = divmod(remainder, 60)
-    logger.info(f'Sweep ended. Elapsed time: {d}d {h}h {m}m {s}s')
+    logger.debug(f'Sweep elapsed {d}d {h}h {m}m {s}s')

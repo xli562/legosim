@@ -2,30 +2,12 @@
 #include <iostream>     // std::cerr
 #include <string>
 #include <vector>
+#include "logging.h"
 #include "comms_protocol.h"
 #include "pipe_comm.h"
 #include "sync_protocol.h"
 
-#define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_DEBUG   // must precede the include
-#define SPDLOG_LEVEL_NAMES {"TRACE", "DEBUG", "INFO ", "WARN ", "ERROR", "CRIT ", "OFF  "}
-#include <spdlog/spdlog.h>
-#include <spdlog/sinks/stdout_color_sinks.h>
-#include <spdlog/sinks/basic_file_sink.h>
-// @brief Logs to stderr, and to log_path if non-empty.
-// @note  Call once at the top of main(). 
-static void initLogging(const std::string& log_path) {
-    std::vector<spdlog::sink_ptr> sinks;
-    sinks.push_back(std::make_shared<spdlog::sinks::stderr_color_sink_mt>());
-    if (!log_path.empty())
-        sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(log_path, true));
-
-    auto logger = std::make_shared<spdlog::logger>("asic", sinks.begin(), sinks.end());
-    logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] [%s:%#] %v");
-    logger->set_level(spdlog::level::debug);
-    spdlog::set_default_logger(logger);
-}
-
-const gemm2DMesh::Mesh2DCoord srcNode = gemm2DMesh::CPU_SLOTS[0];
+const gemmWS::Mesh2DCoord srcNode = gemmWS::CPU_NODES[0];
 
 // @brief Receives an input sent from `srcNode` to `localNode` (i.e., the ASIC)
 // @param opcode      (Opcode)       Either A_BLOCK or B_BLOCK
@@ -38,16 +20,16 @@ const gemm2DMesh::Mesh2DCoord srcNode = gemm2DMesh::CPU_SLOTS[0];
 // @param blockBuffer (vector<element_t>&, output) Received data
 // @return `cycle`    (TimeType)     Cycles elapsed
 InterChiplet::TimeType receiveInput(
-    gemm2DMesh::Opcode opcode,
+    gemmWS::Opcode opcode,
     int asicId,
-    gemm2DMesh::Mesh2DCoord localNode,
-    gemm2DMesh::tileRowCol_t tileRow,
-    gemm2DMesh::tileRowCol_t tileCol,
+    gemmWS::Mesh2DCoord localNode,
+    gemmWS::tileRowCol_t tileRow,
+    gemmWS::tileRowCol_t tileCol,
     InterChiplet::TimeType startCycle,
     InterChiplet::PipeComm& pipes,
-    std::vector<gemm2DMesh::element_t>& blockBuffer
+    std::vector<gemmWS::element_t>& blockBuffer
 ) {
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
     using InterChiplet::TimeType;
 
     if (!((opcode == Opcode::A_BLOCK) || (opcode == Opcode::B_BLOCK))) {
@@ -130,14 +112,14 @@ InterChiplet::TimeType receiveInput(
 // @return `cycle`    (TimeType)     Cycles elapsed
 InterChiplet::TimeType sendResult(
     int asicId,
-    gemm2DMesh::Mesh2DCoord localNode,
-    gemm2DMesh::tileRowCol_t tileRow,
-    gemm2DMesh::tileRowCol_t tileCol,
+    gemmWS::Mesh2DCoord localNode,
+    gemmWS::tileRowCol_t tileRow,
+    gemmWS::tileRowCol_t tileCol,
     InterChiplet::TimeType startCycle,
     InterChiplet::PipeComm& pipes,
-    std::vector<gemm2DMesh::element_t>& tileBuffer
+    std::vector<gemmWS::element_t>& tileBuffer
 ) {
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
     using InterChiplet::TimeType;
 
     TimeType cycle = startCycle;
@@ -191,11 +173,11 @@ InterChiplet::TimeType sendResult(
 // @return `checksum` (long long)          Sum of all elements in the result matrix
 long long matrixMultiply(
     int m, int k, int n,
-    const std::vector<gemm2DMesh::element_t>& matA,
-    const std::vector<gemm2DMesh::element_t>& matB,
-    std::vector<gemm2DMesh::element_t>& matC
+    const std::vector<gemmWS::element_t>& matA,
+    const std::vector<gemmWS::element_t>& matB,
+    std::vector<gemmWS::element_t>& matC
 ) {
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
     long long checksum = 0;
     // c_{ij} = \sum_{p=1}^K a_{ip} b{pj}
     for (int i = 0; i < m; ++i) {
@@ -213,8 +195,8 @@ long long matrixMultiply(
 // @param 1 ASIC id
 // @param 2 ASIC latency
 int main(int argc, char **argv) {
-    initLogging("");
-    using namespace gemm2DMesh;
+    initLogging("asic");
+    using namespace gemmWS;
     using InterChiplet::TimeType;
 
     //========================================================================
@@ -243,7 +225,7 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    const Mesh2DCoord localNode = ASIC_SLOTS[asicId];
+    const Mesh2DCoord localNode = ASIC_NODES[asicId];
     const tileRowCol_t tileRow = getTileRow(asicId);
     const tileRowCol_t tileCol = getTileCol(asicId);
     

@@ -18,11 +18,6 @@ timestamp=$(date +%y-%m-%d_%H-%M-%S)
 run_dir=$(mktemp -d "<SIMULATION_ROOT>/sim_output/${timestamp}.XXX")
 chmod 755 "$run_dir"
 
-cp <SIM_CONFIG_YAML_PATH> "$run_dir/input.sim_config.yml"
-cp <GRAPHVIZ_FILE_PATH> "$run_dir/2dmesh.gv"
-cp "<SIMULATION_ROOT>/src/comms_protocol.h" "$run_dir/comms_protocol.h"
-cp "<SIMULATION_ROOT>/bin/asic" "<SIMULATION_ROOT>/bin/cpu" "$run_dir/"
-
 printf "Output directory: %s\n" "$run_dir"
 cd "$run_dir"
 /workspace/sim/dependencies/interchiplet/bin/interchiplet \

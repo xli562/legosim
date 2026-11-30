@@ -8,21 +8,7 @@
 #include "apis_c.h"
 #include "comms_protocol.h"
 
-const gemm2DMesh::Mesh2DCoord srcNode = gemm2DMesh::CPU_SLOTS[0];
-
-// @brief Cheap pseudorandom number genreator to fill a matrix
-// @note Element (i,j) is assigned (i*p1 + j*p2 + seed) % 51
-// @param pos    (int)       Position of the element in the matrix
-// @param colCnt (int)       The number of columns of the matrix
-// @param p1     (int)       A parameter of the RNG
-// @param p2     (int)       A parameter of the RNG
-// @param seed   (int)       The seed for random number generation
-// @return elem  (element_t) The randomized element
-gemm2DMesh::element_t matPrng(int pos, int colCnt, int p1, int p2, int seed) {
-    int i = pos / colCnt;
-    int j = pos % colCnt;
-    return (i*p1 + j*p2 + seed) % 51;
-}
+const gemmWS::Mesh2DCoord srcNode = gemmWS::CPU_NODES[0];
 
 // @brief Packs the header information and payload into a single message
 // @param opcode         (Opcode)           Whether the payload is A_BLOCK, B_BLOCK, or C_TILE
@@ -31,13 +17,13 @@ gemm2DMesh::element_t matPrng(int pos, int colCnt, int p1, int p2, int seed) {
 // @param payloadByteCnt (payloadByteCnt_t) Size of the payload (unit: byte)
 // @param payload        (element_t*)       The payload data
 std::vector<uint8_t> packMessage(
-    gemm2DMesh::Opcode opcode,
-    gemm2DMesh::tileRowCol_t tileRow,
-    gemm2DMesh::tileRowCol_t tileCol,
-    gemm2DMesh::payloadByteCnt_t payloadByteCnt,
-    const gemm2DMesh::element_t* payload
+    gemmWS::Opcode opcode,
+    gemmWS::tileRowCol_t tileRow,
+    gemmWS::tileRowCol_t tileCol,
+    gemmWS::payloadByteCnt_t payloadByteCnt,
+    const gemmWS::element_t* payload
 ) {
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
 
     if (payloadByteCnt > 0 && payload == nullptr) {
         throw std::invalid_argument("Empty payload");
@@ -61,10 +47,10 @@ std::vector<uint8_t> packMessage(
 // @param payload (vector<element_t>, output) Payload of the message
 int unpackMessage(
     std::vector<uint8_t>& message,
-    gemm2DMesh::MsgHeader& header,
-    std::vector<gemm2DMesh::element_t>& payload
+    gemmWS::MsgHeader& header,
+    std::vector<gemmWS::element_t>& payload
 ) {
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
 
     std::memcpy(&header, message.data(), sizeof(MsgHeader));
     if (message.size() != sizeof(MsgHeader) + header.payloadByteCnt) {
@@ -91,11 +77,11 @@ int unpackMessage(
 // @param matB   (vector<element_t>) The entire matrix B
 void sendBlock(
     int asicId,
-    gemm2DMesh::Opcode opcode,
-    std::vector<gemm2DMesh::element_t>& matA,
-    std::vector<gemm2DMesh::element_t>& matB
+    gemmWS::Opcode opcode,
+    std::vector<gemmWS::element_t>& matA,
+    std::vector<gemmWS::element_t>& matB
 ) { 
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
     using InterChiplet::sendMessage;
     
     // Construct the row block (for matA) or column block (for matB) being sent
@@ -120,7 +106,7 @@ void sendBlock(
         getExpectedPayloadByteCnt(opcode),
         mat.data());
     
-    sendMessage(ASIC_SLOTS[asicId].x, ASIC_SLOTS[asicId].y,
+    sendMessage(ASIC_NODES[asicId].x, ASIC_NODES[asicId].y,
                 srcNode.x, srcNode.y, messageBuffer.data(),
                 getExpectedPayloadByteCnt(opcode) + sizeof(MsgHeader));
 }
@@ -133,16 +119,16 @@ void sendBlock(
 int receiveTile(
     int asicId,
     std::vector<uint8_t>& messageBuffer,
-    std::vector<gemm2DMesh::element_t>& matC
+    std::vector<gemmWS::element_t>& matC
 ) {
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
     using InterChiplet::receiveMessage;
     using std::cerr;
     using std::endl;
 
     receiveMessage(
         srcNode.x, srcNode.y,
-        ASIC_SLOTS[asicId].x, ASIC_SLOTS[asicId].y,
+        ASIC_NODES[asicId].x, ASIC_NODES[asicId].y,
         messageBuffer.data(),
         getExpectedPayloadByteCnt(Opcode::C_TILE) + sizeof(MsgHeader)
     );
@@ -193,10 +179,11 @@ int receiveTile(
 }
 
 int main() {
-    using namespace gemm2DMesh;
+    using namespace gemmWS;
     using std::vector;
     using std::cerr;
     using std::endl;
+    using gemmWS::matPrng;
     Opcode A_BLOCK = Opcode::A_BLOCK;
     Opcode B_BLOCK = Opcode::B_BLOCK;
 

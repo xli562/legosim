@@ -201,9 +201,9 @@ class HyperparameterUpdater:
             self.hp['topology']['cpu-position']['value']
         )
         self.comms_prtc_replacements.append(['static constexpr Mesh2DCoord',
-                                             'ASIC_SLOTS[]', asic_layout])
+                                             'ASIC_NODES[]', asic_layout])
         self.comms_prtc_replacements.append(['static constexpr Mesh2DCoord',
-                                             'CPU_SLOTS[]', cpu_layout])
+                                             'CPU_NODES[]', cpu_layout])
 
         # Flit size
         flit_size = int(ureg.Quantity(
@@ -240,6 +240,7 @@ class HyperparameterUpdater:
     def update(self):
         self._clock()
         self._topology()
+        self._router()
         # Write the graphviz topology file
         self.graph.save(MESH_GRAPHVIZ_PATH)
         # Write the simulation's run script

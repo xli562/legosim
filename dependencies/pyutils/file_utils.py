@@ -117,6 +117,7 @@ class RunScriptBuilder:
             raise FileNotFoundError('Cannot find run.sh template '
                                     f'at {template_path}')
 
+        self.template_path = template_path
         self.source:str = template_path.read_text()
 
     def fill(self, placeholder_name:str, value):
@@ -129,6 +130,11 @@ class RunScriptBuilder:
 
     def write_file(self, path:Path):
         """ Write run.sh """
+        
+        self.source = self.source.replace(
+            '# This is the template for run.sh',
+            f'# This is an auto-generated file from {self.template_path}')
+        
         # Check syntax
         result = subprocess.run(['bash', '-n'],
                                 input=self.source,
