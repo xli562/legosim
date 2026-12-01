@@ -32,7 +32,15 @@ topology:
     unit: count
 
 workload:
-  matrices-dimensions:
+  target:
+    value: urt
+  urt-payload-size:
+    value: 3200
+    unit: byte
+  urt-message-count-per-asic:
+    value: 1000
+    unit: count
+  gemm-matrices-dimensions:
     value: [150, 60, 200]
 
 asic:

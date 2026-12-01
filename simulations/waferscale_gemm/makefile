@@ -9,30 +9,30 @@ INTERCHIPLET_C_LIB=$(SIMULATOR_ROOT)/dependencies/interchiplet/lib/libinterchipl
 INTERCHIPLET=../../dependencies/interchiplet/bin/interchiplet
 
 # Targets
-ASIC_TARGET = bin/asic
-CPU_TARGET  = bin/cpu
-
-all: bin_dir obj_dir $(ASIC_TARGET) $(CPU_TARGET)
+.PHONY: all gemm urt clean
+all: urt
+gemm: bin/asic bin/cpu
+urt: bin/urt_asic bin/urt_cpu
 
 # Native ASIC model: header-only sync protocol, no interchiplet library.
-$(ASIC_TARGET): obj/asic.o
+bin/asic: obj/gemm_asic.o | bin
 	$(CC) $< -o $@ -pthread
 
+bin/urt_asic: obj/urt_asic.o | bin
+	$(CC) $< -o $@ -pthread
+
+bin/urt_cpu: src/urt_cpu.cpp | bin
+	$(CC) $(CFLAGS) $< -o $@
+
 # CPU program run under Sniper: needs the syscall API library.
-$(CPU_TARGET): obj/cpu.o
+bin/cpu: obj/gemm_cpu.o | bin
 	$(CC) $< $(INTERCHIPLET_C_LIB) -o $@ -pthread
 
-# Rule for C object
-obj/%.o: src/%.cpp src/comms_protocol.h
+obj/%.o: src/%.cpp src/comms_protocol.h | obj
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# Directory for binary files.
-bin_dir:
-	mkdir -p bin
-
-# Directory for object files for C.
-obj_dir:
-	mkdir -p obj
+bin obj:
+	mkdir -p $@
 
 # Clean generated files.
 clean:

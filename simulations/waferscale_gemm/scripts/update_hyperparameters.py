@@ -56,6 +56,9 @@ def _chiplet_layout(mesh_x_dim, mesh_y_dim, cpu_pos) -> tuple[str,str]:
         cpu_layout = f"{{\n    {{{cpu_pos[0]},{cpu_pos[1]}}}\n}}"
         return asic_layout, cpu_layout
 
+class DesignParameterError(ValueError):
+    pass
+
 class HyperparameterUpdater:
     SIM_CONFIG_TEMPLATE_FNAME = 'sim_config_template.yml'
     RUN_SCRIPT_TEMPLATE_FNAME = 'run_template.sh'
@@ -80,6 +83,7 @@ class HyperparameterUpdater:
             raise ValueError('hyperparams must be either a dictionary'
                              'or a path to a YAML file. '
                              f'Got {hyperparams}')
+        self.workload_type = self.hp['workload']['target']['value']
         self._init_asic()
         self._init_sim_config(templates_dir)
         # Match Popnet's one-cycle pipeline stage; omitted graph values are zero.
@@ -104,16 +108,22 @@ class HyperparameterUpdater:
         -------- 
         Matrix sizes: A (M\*K), B (K\*N), C(M\*N)
         """
-        return self.hp['workload']['matrices-dimensions']['value']
+        return self.hp['workload']['gemm-matrices-dimensions']['value']
 
     def _init_sim_config(self, templates_dir:Path):
         """ Initializes `self.sim_config` from the sim_config template """
         sim_config_path = templates_dir / self.SIM_CONFIG_TEMPLATE_FNAME
         with open(sim_config_path, 'r', encoding='utf-8') as f:
             self.sim_config:dict = yaml.safe_load(f)
+        cpu_binary_path:str = self.sim_config['phase1'][0]['args'][-1]
+        cpu_binary_path = cpu_binary_path.replace('/cpu',
+                                                  f'/{self.workload_type}_cpu')
+        self.sim_config['phase1'][0]['args'][-1] = cpu_binary_path
         asic_template = self.sim_config['phase1'].pop()
         for asic_id in range(self._asic_cnt):
             asic_config = copy.deepcopy(asic_template)
+            asic_config['cmd'] = asic_config['cmd'].replace(
+                '/asic', f'/{self.workload_type}_asic')
             asic_config['args'] = [str(asic_id), self.asic.latency]
             asic_config['log'] = f'asic_{asic_id}.log'
             self.sim_config['phase1'].append(asic_config)
@@ -171,10 +181,10 @@ class HyperparameterUpdater:
             if (M % row_block_count == 0) and (N % col_block_count == 0):
                 break
         else:
-            raise ValueError('Infeasible matrix dimensions '
-                             f'M = {M}, K = {K}, N = {N}. '
-                             '(M, N) needs to be divisible by '
-                             f'at least one of {valid_tile_layouts}')
+            raise DesignParameterError('Infeasible matrix dimensions '
+                                       f'M = {M}, K = {K}, N = {N}. '
+                                       '(M, N) needs to be divisible by '
+                                       f'at least one of {valid_tile_layouts}')
 
         # Mesh dimension
         # Update dimension definitions in the C++ header file
@@ -211,8 +221,8 @@ class HyperparameterUpdater:
             self.hp['topology']['flit-size']['unit']).m_as('byte'))
         # Suggested by LLM: 'FLITS_PER_PACKAGE' = flit_size / 64
         if flit_size % 8 != 0:
-            raise ValueError(f'Cannot support flit size {flit_size}. '
-                             'Flit size must be multiples of 8 bytes')
+            raise DesignParameterError(f'Cannot support flit size {flit_size}. '
+                                       'Flit size must be multiples of 8 bytes')
         # Update the run script
         self.run_script_builder.fill('FLITS_PER_PACKAGE', flit_size // 8)
         # Update Popnet args in sim_config
@@ -223,12 +233,28 @@ class HyperparameterUpdater:
                                              'FLIT_SIZE', flit_size])
 
     def _workload(self):
-        # Compatilibity with the specified topology is
-        # checked in self._topology()
-        M, K, N = self._mkn
-        self.comms_prtc_replacements.append(['static constexpr int', 'M', M])
-        self.comms_prtc_replacements.append(['static constexpr int', 'K', K])
-        self.comms_prtc_replacements.append(['static constexpr int', 'N', N])
+        # What is the workload
+        self.run_script_builder.fill('WORKLOAD_TYPE', self.workload_type)
+        if self.workload_type == 'gemm':
+            # Compatilibity with the specified topology is
+            # checked in self._topology()
+            M, K, N = self._mkn
+            self.comms_prtc_replacements.append(['static constexpr int', 'M', M])
+            self.comms_prtc_replacements.append(['static constexpr int', 'K', K])
+            self.comms_prtc_replacements.append(['static constexpr int', 'N', N])
+        elif self.workload_type == 'urt':
+            payload_size = self.hp['workload']['urt-payload-size']
+            payload_byte_cnt = int(ureg.Quantity(
+                payload_size['value'],payload_size['unit']).m_as('byte'))
+            msg_per_asic = int(self.hp['workload']['urt-message-count-per-asic']['value'])
+            self.comms_prtc_replacements.append(['static constexpr int',
+                                                 'URT_PAYLOAD_SIZE',
+                                                 payload_byte_cnt])
+            self.comms_prtc_replacements.append(['static constexpr int',
+                                                 'URT_MSG_CNT',  msg_per_asic])
+        else:
+            raise DesignParameterError('Unrecognized workload type: '
+                                       f'{self.workload_type}')
 
     def _router(self):
         # Number of virtual channels and their depths
@@ -240,6 +266,8 @@ class HyperparameterUpdater:
     def update(self):
         self._clock()
         self._topology()
+        self._workload()
+        self._router()
         # Write the graphviz topology file
         self.graph.save(MESH_GRAPHVIZ_PATH)
         # Write the simulation's run script

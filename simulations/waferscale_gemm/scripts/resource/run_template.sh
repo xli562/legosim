@@ -11,7 +11,7 @@ set -eo pipefail
 cd /workspace/sim
 source scripts/setup_env.sh
 
-make -C "<SIMULATION_ROOT>"
+make <WORKLOAD_TYPE> -C "<SIMULATION_ROOT>"
 
 mkdir -p "<SIMULATION_ROOT>/sim_output"
 timestamp=$(date +%y-%m-%d_%H-%M-%S)

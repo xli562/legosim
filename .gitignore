@@ -5,6 +5,7 @@
 !*/
 ![Mm]ake[Ff]ile
 ![Dd]ocker[Ff]ile
+!/simulations/waferscale_gemm/scripts/plot_urt
 
 # Build and run artifacts
 simulations/**/bin

@@ -42,7 +42,8 @@ def replace_cpp_vars(file_path:Path|str,
         matches = list(re.finditer(pattern, content))
 
         if not matches:
-            logger.warning(f'{var_name} not found in {path}. Skipping its replacement')
+            logger.warning(f'{prefix} {var_name} not found in {path}. '
+                           'Skipping its replacement')
             continue
 
         # Process backwards to preserve match positions.

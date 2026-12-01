@@ -17,7 +17,8 @@ DOCKER_PROJECT_ROOT = Path(os.getenv('DOCKER_PROJECT_ROOT'))
 PYUTILS_RDIR = Path(os.getenv('PYUTILS_RDIR'))
 sys.path.insert(0, str(PROJECT_ROOT / PYUTILS_RDIR))
 from xlogging import logger
-from update_hyperparameters import HyperparameterUpdater, RUN_SCRIPT_PATH
+from update_hyperparameters import (HyperparameterUpdater, RUN_SCRIPT_PATH,
+                                    DesignParameterError)
 
 SIMULATION_RDIR = Path('simulations/waferscale_gemm')
 SIMULATION_ROOT = PROJECT_ROOT / SIMULATION_RDIR
@@ -92,10 +93,18 @@ if __name__ == '__main__':
                 pbar.set_description_str('Updating hyperparameters')
                 hps = merge_hps(default_hps, sweep_hps)
                 hu = HyperparameterUpdater(hps, TEMPLATES_DIR)
-                hu.update()
+                try:
+                    hu.update()
+                except DesignParameterError as e:
+                    logger.warning('Error engountered for '
+                                   f'sweep parameter set {sweep_hps!r}:\n'
+                                   f'{e}\n'
+                                   'Skipping...')
+                    continue
 
                 pbar.set_description_str('Setting up environment')
                 run_dir = None
+                stdout_lines = []
                 round_x_phase_x = re.compile(r'\*+\s*(Round \d+ Phase \d+)\s*\*+')
                 with subprocess.Popen(['bash', str(RUN_SCRIPT_PATH)],
                                       stdout=subprocess.PIPE,
@@ -105,6 +114,7 @@ if __name__ == '__main__':
                     # reads the output dir's path
                     for line in p.stdout:
                         line:str
+                        stdout_lines.append(line)
                         round_match = round_x_phase_x.search(line)
                         if ('setup_environment succeeded' in line
                             or 'make: Entering directory' in line):
@@ -119,6 +129,10 @@ if __name__ == '__main__':
                         elif 'End of Simulation' in line:
                             pbar.set_description_str('Ending Simulation')
                     retcode = p.wait()
+                    if run_dir is None:
+                        logger.warning('No run directory was created for '
+                                       f'sweep parameter set {sweep_hps!r}.')
+                        logger.debug(''.join(stdout_lines))
 
                 if retcode != 0:
                     logger.warning(

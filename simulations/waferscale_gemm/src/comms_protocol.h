@@ -16,6 +16,10 @@ namespace gemm2DMesh {
     static constexpr int RNG_P2 = 13;
     static constexpr int SEED_A = 321;
     static constexpr int SEED_B = 37;
+    // Seed for generating a uniform random traffic pattern
+    static constexpr int URT_SEED = 42;
+    static constexpr int URT_PAYLOAD_SIZE = 3200; // Bytes
+    static constexpr int URT_MSG_CNT = 1000;
 
     // Divide A into several row blocks and B into several column blocks. Each
     // ASIC computes a tile, which is the product of 1 row block and 1 column
