@@ -240,6 +240,7 @@ class HyperparameterUpdater:
     def update(self):
         self._clock()
         self._topology()
+        self._workload()
         self._router()
         # Write the graphviz topology file
         self.graph.save(MESH_GRAPHVIZ_PATH)
