@@ -1,3 +1,24 @@
+topology:
+  mesh-dimension:
+    # - value: [18, 4]
+    #   unit: count
+    # - value: [18, 3]
+    #   unit: count
+    # - value: [18, 2]
+    #   unit: count
+    - value: [18, 1]
+      unit: count
+
+workload:
+  target:
+    - value: urt
+  urt-payload-size:
+    - value: 200
+      unit: byte
+  urt-message-count-per-asic:
+    - value: 500
+      unit: count
+  
 # clock:
 #   cpu:
 #     - value: 500

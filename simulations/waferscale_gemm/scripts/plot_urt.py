@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import mean
 
 
-SIM_OUTPUT = Path(__file__).resolve().parents[1] / 'sim_output'
+SIM_OUTPUT = Path(__file__).resolve().parents[1] / 'runs'
 BIN_WIDTH = 2.5
 
 
@@ -23,7 +23,7 @@ def read_rows(path):
 
 def link_utilization(run):
     """Return one utilization percentage per directed link in a saved mesh run."""
-    topology = (run / '2dmesh.gv').read_text()
+    topology = (run / 'cfg' / 'topology.gv').read_text()
     edges = [(int(src), int(dst)) for src, dst in re.findall(r'(\d+)\s*--\s*(\d+)', topology)]
     if not edges or re.search(r'\bweight\s*=', topology):
         raise ValueError('expected a mesh with uniform link weights')

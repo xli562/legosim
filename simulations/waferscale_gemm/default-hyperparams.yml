@@ -28,7 +28,7 @@ topology:
     value: 16
     unit: byte
   cpu-position:
-    value: [1, 1]
+    value: [0, 0]
     unit: count
 
 workload:

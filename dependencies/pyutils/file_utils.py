@@ -12,7 +12,6 @@ PYUTILS_RDIR = Path(os.getenv('PYUTILS_RDIR'))
 sys.path.insert(0, str(PROJECT_ROOT / PYUTILS_RDIR))
 from xlogging import logger
 
-
 def replace_cpp_vars(file_path:Path|str,
                      replacements:list[tuple[str,str,int|float]]):
     """ Replaces the initialization values of variables in C++

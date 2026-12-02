@@ -29,6 +29,8 @@ TODO.md
 
 # Experiment logs and data
 simulations/**/sim_output
+simulations/**/runs
+simulations/**/csv
 logs
 
 *.pdf

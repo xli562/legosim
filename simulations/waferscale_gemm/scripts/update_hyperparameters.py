@@ -1,5 +1,6 @@
 import os
 import sys
+import shutil
 import copy
 from pathlib import Path
 import yaml
@@ -19,42 +20,40 @@ from file_utils import replace_cpp_vars, Mesh2DGraph, RunScriptBuilder
 SIMULATION_RDIR = Path('simulations/waferscale_gemm')
 SIMULATION_ROOT = PROJECT_ROOT / SIMULATION_RDIR
 DOCKER_SIMULATION_ROOT = DOCKER_PROJECT_ROOT / SIMULATION_RDIR
-CONFIG_DIR = SIMULATION_ROOT / 'cfg'
-SIM_CONFIG_PATH = CONFIG_DIR / 'sim_config.yml'
-MESH_GRAPHVIZ_PATH = CONFIG_DIR / '2dmesh.gv'
-RUN_SCRIPT_PATH = CONFIG_DIR / 'run.sh'
-DOCKER_CONFIG_DIR = DOCKER_SIMULATION_ROOT / 'cfg'
-DOCKER_SIM_CONFIG_PATH = DOCKER_CONFIG_DIR / 'sim_config.yml'
-DOCKER_MESH_GRAPHVIZ_PATH = DOCKER_CONFIG_DIR / '2dmesh.gv'
-DOCKER_RUN_SCRIPT_PATH = DOCKER_CONFIG_DIR / 'run.sh'  
-COMMS_PROTOCOL_H_PATH = SIMULATION_ROOT / 'src/comms_protocol.h'
+CONFIG_DNAME = 'cfg'
+BINARY_DNAME = 'bin'
+SRC_DNAME = 'src'
+SIM_CONFIG_FNAME = 'sim_config.yml'
+TOPLGY_GRAPH_FNAME = 'topology.gv'
+RUN_SCRIPT_FNAME = 'run.sh'
+COMMS_PROTOCOL_H_FNAME = 'comms_protocol.h'
 
 PINT_UNITS_PATH = PROJECT_ROOT / 'dependencies/pyutils/resource/pint_units.txt'
 ureg = UnitRegistry(PINT_UNITS_PATH)
 
 def _chiplet_layout(mesh_x_dim, mesh_y_dim, cpu_pos) -> tuple[str,str]:
-        """ Returns chiplet layout based on mesh dimension and cpu position
+    """ Returns chiplet layout based on mesh dimension and cpu position
 
-        :return asic_layout: 
-        :return cpu_layout:
-        
-        Note
-        --------
-        Written with LLM, not checked
-        """
-        cpu_pos = tuple(cpu_pos)
-        rows = []
-        for x in range(mesh_x_dim):
-            coords = [
-                f"{{{x},{y}}}"
-                for y in range(mesh_y_dim)
-                if (x, y) != cpu_pos
-            ]
-            if coords:
-                rows.append("    " + ", ".join(coords))
-        asic_layout = "{\n" + ",\n".join(rows) + "\n}"
-        cpu_layout = f"{{\n    {{{cpu_pos[0]},{cpu_pos[1]}}}\n}}"
-        return asic_layout, cpu_layout
+    :return asic_layout: 
+    :return cpu_layout:
+    
+    Note
+    --------
+    Written with LLM, not checked
+    """
+    cpu_pos = tuple(cpu_pos)
+    rows = []
+    for x in range(mesh_x_dim):
+        coords = [
+            f"{{{x},{y}}}"
+            for y in range(mesh_y_dim)
+            if (x, y) != cpu_pos
+        ]
+        if coords:
+            rows.append("    " + ", ".join(coords))
+    asic_layout = "{\n" + ",\n".join(rows) + "\n}"
+    cpu_layout = f"{{\n    {{{cpu_pos[0]},{cpu_pos[1]}}}\n}}"
+    return asic_layout, cpu_layout
 
 class DesignParameterError(ValueError):
     pass
@@ -63,7 +62,16 @@ class HyperparameterUpdater:
     SIM_CONFIG_TEMPLATE_FNAME = 'sim_config_template.yml'
     RUN_SCRIPT_TEMPLATE_FNAME = 'run_template.sh'
 
-    def __init__(self, hyperparams:Path|dict, templates_dir:Path):
+    def __init__(self, hyperparams:Path|dict,
+                 templates_dir:Path, run_dir:Path):
+        """ Initializes the design parameter updater
+
+        :param hyperparams: Path to the hyperparameters file, or a dictionary
+                containing design parameters
+        :param templates_dir: Template configuration files are stored here
+        :param run_dir: Contains input and output files
+                specific to this simulation run
+        """
         # Input processing
         required_templates = {self.SIM_CONFIG_TEMPLATE_FNAME,
                               self.RUN_SCRIPT_TEMPLATE_FNAME}
@@ -83,8 +91,11 @@ class HyperparameterUpdater:
             raise ValueError('hyperparams must be either a dictionary'
                              'or a path to a YAML file. '
                              f'Got {hyperparams}')
-        self.workload_type = self.hp['workload']['target']['value']
+        self.WORKLOAD_TYPE = self.hp['workload']['target']['value']
+        self.RUN_DIR = run_dir
+        self.DOCKER_RUN_DIR = DOCKER_PROJECT_ROOT / run_dir.relative_to(PROJECT_ROOT)
         self._init_asic()
+        self._init_run_dir()
         self._init_sim_config(templates_dir)
         # Match Popnet's one-cycle pipeline stage; omitted graph values are zero.
         self.graph = Mesh2DGraph(node_attr={'pipeline_stage_delay': '1'})
@@ -110,23 +121,34 @@ class HyperparameterUpdater:
         """
         return self.hp['workload']['gemm-matrices-dimensions']['value']
 
+    def _init_run_dir(self):
+        """ Create a snapshot of the simulation into the run directory """
+        for dirname in ('src',):
+            shutil.copytree(SIMULATION_ROOT / dirname,
+                            self.RUN_DIR / dirname)
+
     def _init_sim_config(self, templates_dir:Path):
         """ Initializes `self.sim_config` from the sim_config template """
         sim_config_path = templates_dir / self.SIM_CONFIG_TEMPLATE_FNAME
         with open(sim_config_path, 'r', encoding='utf-8') as f:
             self.sim_config:dict = yaml.safe_load(f)
-        cpu_binary_path:str = self.sim_config['phase1'][0]['args'][-1]
-        cpu_binary_path = cpu_binary_path.replace('/cpu',
-                                                  f'/{self.workload_type}_cpu')
-        self.sim_config['phase1'][0]['args'][-1] = cpu_binary_path
+        # Specify CPU binary path
+        cpu_binary_path = self.DOCKER_RUN_DIR / BINARY_DNAME / f'{self.WORKLOAD_TYPE}_cpu'
+        self.sim_config['phase1'][0]['args'].append(str(cpu_binary_path))
+        # Specify ASIC binary path
         asic_template = self.sim_config['phase1'].pop()
         for asic_id in range(self._asic_cnt):
             asic_config = copy.deepcopy(asic_template)
-            asic_config['cmd'] = asic_config['cmd'].replace(
-                '/asic', f'/{self.workload_type}_asic')
+            asic_config['cmd'] = str(self.DOCKER_RUN_DIR
+                                     / BINARY_DNAME
+                                     / f'{self.WORKLOAD_TYPE}_asic')
             asic_config['args'] = [str(asic_id), self.asic.latency]
             asic_config['log'] = f'asic_{asic_id}.log'
             self.sim_config['phase1'].append(asic_config)
+        # Specify topology file path
+        toplgy_file_path = self.DOCKER_RUN_DIR / CONFIG_DNAME / TOPLGY_GRAPH_FNAME
+        popnet_args = ['-G', str(toplgy_file_path)]
+        self.sim_config['phase2'][0]['args'].extend(popnet_args)
 
     def _init_asic(self):
         """ Initializes the ASICs' analytical model """
@@ -137,8 +159,9 @@ class HyperparameterUpdater:
         template_script_path = templates_dir / self.RUN_SCRIPT_TEMPLATE_FNAME
         self.run_script_builder = RunScriptBuilder(template_script_path)
         self.run_script_builder.fill('SIMULATION_ROOT', DOCKER_SIMULATION_ROOT)
-        self.run_script_builder.fill('SIM_CONFIG_YAML_PATH', DOCKER_SIM_CONFIG_PATH)
-        self.run_script_builder.fill('GRAPHVIZ_FILE_PATH', DOCKER_MESH_GRAPHVIZ_PATH)
+        self.run_script_builder.fill('SIM_CONFIG_YAML_PATH',
+                self.DOCKER_RUN_DIR / CONFIG_DNAME / SIM_CONFIG_FNAME)
+        self.run_script_builder.fill('RUN_DIR', self.DOCKER_RUN_DIR)
 
     def _clock(self):
         """ Update the clock hyperparameters
@@ -174,21 +197,29 @@ class HyperparameterUpdater:
 
     def _topology(self):
         # Input check
-        M, K, N = self._mkn
-        valid_tile_layouts = factor_pairs(self._asic_cnt)
-        for valid_tile_layout in valid_tile_layouts:
-            row_block_count, col_block_count = valid_tile_layout
-            if (M % row_block_count == 0) and (N % col_block_count == 0):
-                break
-        else:
-            raise DesignParameterError('Infeasible matrix dimensions '
-                                       f'M = {M}, K = {K}, N = {N}. '
-                                       '(M, N) needs to be divisible by '
-                                       f'at least one of {valid_tile_layouts}')
+        mesh_x_dim, mesh_y_dim = self._mesh_xy_dim
+        cpu_pos = tuple(self.hp['topology']['cpu-position']['value'])
+        if cpu_pos[0] > mesh_x_dim - 1 or cpu_pos[1] > mesh_y_dim - 1:
+            raise DesignParameterError(
+                f'The CPU at {cpu_pos} is outside the '
+                f'{mesh_x_dim}x{mesh_y_dim} mesh'
+            )
+        if self.WORKLOAD_TYPE == 'gemm':
+            M, K, N = self._mkn
+            valid_tile_layouts = factor_pairs(self._asic_cnt)
+            for valid_tile_layout in valid_tile_layouts:
+                row_block_count, col_block_count = valid_tile_layout
+                if (M % row_block_count == 0) and (N % col_block_count == 0):
+                    break
+            else:
+                raise DesignParameterError(
+                    f'Infeasible matrix dimensions M = {M}, K = {K}, N = {N}. '
+                    '(M, N) needs to be divisible by at least one of '
+                    f'{valid_tile_layouts}'
+                )
 
         # Mesh dimension
         # Update dimension definitions in the C++ header file
-        mesh_x_dim, mesh_y_dim = self._mesh_xy_dim
         self.comms_prtc_replacements.append(['static constexpr int',
                                              'MESH_X_DIM', mesh_x_dim])
         self.comms_prtc_replacements.append(['static constexpr int',
@@ -206,10 +237,7 @@ class HyperparameterUpdater:
 
         # CPU position
         # Update chiplet layout definitions in the C++ header file
-        asic_layout, cpu_layout = _chiplet_layout(
-            *self._mesh_xy_dim,
-            self.hp['topology']['cpu-position']['value']
-        )
+        asic_layout, cpu_layout = _chiplet_layout(*self._mesh_xy_dim, cpu_pos)
         self.comms_prtc_replacements.append(['static constexpr Mesh2DCoord',
                                              'ASIC_SLOTS[]', asic_layout])
         self.comms_prtc_replacements.append(['static constexpr Mesh2DCoord',
@@ -234,15 +262,15 @@ class HyperparameterUpdater:
 
     def _workload(self):
         # What is the workload
-        self.run_script_builder.fill('WORKLOAD_TYPE', self.workload_type)
-        if self.workload_type == 'gemm':
+        self.run_script_builder.fill('WORKLOAD_TYPE', self.WORKLOAD_TYPE)
+        if self.WORKLOAD_TYPE == 'gemm':
             # Compatilibity with the specified topology is
             # checked in self._topology()
             M, K, N = self._mkn
             self.comms_prtc_replacements.append(['static constexpr int', 'M', M])
             self.comms_prtc_replacements.append(['static constexpr int', 'K', K])
             self.comms_prtc_replacements.append(['static constexpr int', 'N', N])
-        elif self.workload_type == 'urt':
+        elif self.WORKLOAD_TYPE == 'urt':
             payload_size = self.hp['workload']['urt-payload-size']
             payload_byte_cnt = int(ureg.Quantity(
                 payload_size['value'],payload_size['unit']).m_as('byte'))
@@ -254,7 +282,7 @@ class HyperparameterUpdater:
                                                  'URT_MSG_CNT',  msg_per_asic])
         else:
             raise DesignParameterError('Unrecognized workload type: '
-                                       f'{self.workload_type}')
+                                       f'{self.WORKLOAD_TYPE}')
 
     def _router(self):
         # Number of virtual channels and their depths
@@ -269,12 +297,12 @@ class HyperparameterUpdater:
         self._workload()
         self._router()
         # Write the graphviz topology file
-        self.graph.save(MESH_GRAPHVIZ_PATH)
+        self.graph.save(self.RUN_DIR / CONFIG_DNAME / TOPLGY_GRAPH_FNAME)
         # Write the simulation's run script
-        self.run_script_builder.write_file(RUN_SCRIPT_PATH)
+        self.run_script_builder.write_file(self.RUN_DIR / CONFIG_DNAME / RUN_SCRIPT_FNAME)
         # Write the comms protocol C++ header file
-        replace_cpp_vars(COMMS_PROTOCOL_H_PATH,
+        replace_cpp_vars(self.RUN_DIR / SRC_DNAME / COMMS_PROTOCOL_H_FNAME,
                          self.comms_prtc_replacements)
         # Write the sim_config YAML file
-        with open(SIM_CONFIG_PATH, 'w', encoding='utf-8') as f:
+        with open(self.RUN_DIR / CONFIG_DNAME / SIM_CONFIG_FNAME, 'w', encoding='utf-8') as f:
             yaml.safe_dump(self.sim_config, f, indent=2)

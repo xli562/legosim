@@ -14,7 +14,7 @@ phase2:
   - cmd: "$SIMULATOR_ROOT/dependencies/popnet_chiplet/build/popnet"
     args: ["-c", "1", "-R", "4",
            "-G", "$SIMULATOR_ROOT/simulations/gemm_2dmesh/cfg/2dmesh.gv",
-           "-I", "../bench.txt", "-D", "../delayInfo.txt",
+           "-I", "../../bench.txt", "-D", "../../delayInfo.txt",
            "-O", "12", "-L", "1000",
            "-T", "1000000000", "-r", "1", "-P"]
     log: "popnet.log"

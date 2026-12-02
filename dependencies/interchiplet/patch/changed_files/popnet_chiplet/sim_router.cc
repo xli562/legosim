@@ -1117,7 +1117,7 @@ void sim_router_template::flit_traversal(long i)
 
 		{	//增加发包次数统计(bench.txt)输出cycle数。大于100cycle计数+1
 			// if (trans_it->status == ProtoStateMachine::DONE) 			
-			string paccountinfo_fname("../pacCountInfo.txt");
+			string paccountinfo_fname("../../pacCountInfo.txt");
 			static ofstream ofs(paccountinfo_fname.c_str());
 			ofs << (long)flit_t.start_time() << ' '<< (long)flit_t.finish_time() << ' ';
 			for (auto& x :flit_t.sor_addr()) ofs << x << ' ';

@@ -1,4 +1,8 @@
 BENCHMARK_ROOT = $(SIMULATOR_ROOT)/simulations/waferscale_gemm
+RUN_DIR ?= $(CURDIR)
+SRC_DIR = $(RUN_DIR)/src
+OBJ_DIR = $(RUN_DIR)/obj
+BIN_DIR = $(RUN_DIR)/bin
 
 # Compiler environment
 CC = g++
@@ -11,31 +15,31 @@ INTERCHIPLET=../../dependencies/interchiplet/bin/interchiplet
 # Targets
 .PHONY: all gemm urt clean
 all: urt
-gemm: bin/asic bin/cpu
-urt: bin/urt_asic bin/urt_cpu
+gemm: $(BIN_DIR)/gemm_asic $(BIN_DIR)/gemm_cpu
+urt: $(BIN_DIR)/urt_asic $(BIN_DIR)/urt_cpu
+
+$(OBJ_DIR)/gemm_asic.o $(OBJ_DIR)/gemm_cpu.o: CFLAGS += -DDO_GEMM_ASSERT
 
 # Native ASIC model: header-only sync protocol, no interchiplet library.
-bin/asic: obj/gemm_asic.o | bin
-	$(CC) $< -o $@ -pthread
+$(BIN_DIR)/gemm_asic: $(OBJ_DIR)/gemm_asic.o | $(BIN_DIR)
+	$(CC) $< -o "$@" -pthread
 
-bin/urt_asic: obj/urt_asic.o | bin
-	$(CC) $< -o $@ -pthread
+$(BIN_DIR)/urt_asic: $(OBJ_DIR)/urt_asic.o | $(BIN_DIR)
+	$(CC) $< -o "$@" -pthread
 
-bin/urt_cpu: src/urt_cpu.cpp | bin
-	$(CC) $(CFLAGS) $< -o $@
+$(BIN_DIR)/urt_cpu: $(OBJ_DIR)/urt_cpu.o | $(BIN_DIR)
+	$(CC) $< -o "$@"
 
 # CPU program run under Sniper: needs the syscall API library.
-bin/cpu: obj/gemm_cpu.o | bin
-	$(CC) $< $(INTERCHIPLET_C_LIB) -o $@ -pthread
+$(BIN_DIR)/gemm_cpu: $(OBJ_DIR)/gemm_cpu.o $(INTERCHIPLET_C_LIB) | $(BIN_DIR)
+	$(CC) $< $(INTERCHIPLET_C_LIB) -o "$@" -pthread
 
-obj/%.o: src/%.cpp src/comms_protocol.h | obj
-	$(CC) $(CFLAGS) -c $< -o $@
+$(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp $(SRC_DIR)/comms_protocol.h | $(OBJ_DIR)
+	$(CC) $(CFLAGS) -c "$<" -o "$@"
 
-bin obj:
-	mkdir -p $@
+$(BIN_DIR) $(OBJ_DIR):
+	mkdir -p "$@"
 
-# Clean generated files.
+# Clean this run's build outputs, preserving simulation results.
 clean:
-	rm -rf bench.txt delayInfo.txt buffer* message_record.txt
-	rm -rf proc_r*_t* *.log
-	rm -rf obj bin
+	rm -rf -- "$(OBJ_DIR)" "$(BIN_DIR)"

@@ -33,7 +33,7 @@ void handle_pipe_cmd(const InterChiplet::SyncCommand& __cmd, SyncStruct* __sync_
     }
 
     // Send RESULT command.
-    std::string resp_file_name = "../" + file_name;
+    std::string resp_file_name = "../../" + file_name;
     InterChiplet::sendResultCmd(__cmd.m_stdin_fd, {resp_file_name});
 }
 

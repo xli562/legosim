@@ -326,8 +326,10 @@ def main():
     run_dir = parser.parse_args().run_dir.resolve()
 
     final_round = find_final_round(run_dir)
-    matC_path = (run_dir / f'proc_r{final_round}_p1_t{CPU_PROC_IDX}'
-                 / 'matC.bin')
+    proc_dir = f'proc_r{final_round}_p1_t{CPU_PROC_IDX}'
+    matC_path = run_dir / 'procs' / proc_dir / 'matC.bin'
+    if not matC_path.is_file():
+        matC_path = run_dir / proc_dir / 'matC.bin'
     if not matC_path.is_file():
         logger.critical(f'Output matrix not found at {matC_path}')
     if not verify_output_matrix(gen_input_matrix('A'), gen_input_matrix('B'),

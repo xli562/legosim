@@ -179,9 +179,11 @@ void* bridge_thread(void* __args_ptr) {
     }
 
     // Create sub directory for subprocess.
+    mkdir("./procs", 0775);
     char* sub_dir_path = new char[128];
-    sprintf(sub_dir_path, "./proc_r%d_p%d_t%d", proc_struct->m_round, proc_struct->m_phase,
-            proc_struct->m_thread);
+    sprintf(sub_dir_path, "./procs/proc_r%d_p%d_t%d",
+        proc_struct->m_round, proc_struct->m_phase,
+        proc_struct->m_thread);
     if (access(sub_dir_path, F_OK) == -1) {
         mkdir(sub_dir_path, 0775);
     }
